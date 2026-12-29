@@ -58,7 +58,7 @@ On every prompt (`UserPromptSubmit` hook, no matcher — fires on all prompts):
 
 | Tier | What it catches | Confidence | `enforce` | `advisory` |
 |------|-----------------|------------|-----------|------------|
-| **Layer 1 — identifiers** | SSNs, MRN/patient-ID tokens, DOB next to a name, email + clinical terms, insurance/policy numbers | High | **Block** | **Block** |
+| **Layer 1 — identifiers** | SSNs, MRN/patient-ID tokens, dates of birth, email + clinical terms, insurance/policy numbers | High | **Block** | **Block** |
 | **Layer 2 — clinical specifics** | ICD-code-shaped tokens, medication + dosage, lab/vital values, clinical-narrative phrasing, age + condition | Lower / broad net | **Block** | **Warn** (allowed through) |
 | No match | — | — | Allow + reminder | Allow + reminder |
 
@@ -66,6 +66,23 @@ The **reason message names the tier and category** (`identifier: ssn_pattern` vs
 `clinical specificity: medication_dosage`) so developers can self-correct
 quickly, and Layer 2 blocks are framed as "clinical specificity" (non-shaming,
 likely-false-positive-aware) rather than "you leaked PHI".
+
+Every block and warning also says why the rule fired and where (line and
+characters), never the matched text:
+
+```
+Rule: insurance_policy. Why: an insurance, policy, member, group or plan label is
+followed by an id-shaped value. Where: line 2, characters 1-23.
+```
+
+A block also asks Claude Code not to repeat the prompt on screen
+(`suppressOriginalPrompt`). The prompt can still be in local files such as the
+session transcript.
+
+**Subagents.** A subagent's report reaches the main session as an
+`<agent-message>` or `<task-notification>` turn. Layer 1 applies to it exactly as
+to a typed prompt. Layer 2 only warns, because blocking would discard finished
+work, and an attestation phrase inside it is ignored.
 
 ### Enforcement modes (flexibility)
 
@@ -256,6 +273,11 @@ Every block appends one JSON line to `logs/audit.jsonl`:
   text or the original prompt.**
 - **Local only.** Nothing is transmitted anywhere. The org's compliance
   reviewer pulls it manually from the developer's machine.
+- **One log per installed copy.** The CLI and the plugin each write to the `logs/`
+  folder of their own install. Where both run, a block may be recorded only by
+  the copy that answered first, so check both.
+- **Best effort.** If the folder is not writable, the guard still blocks but
+  records nothing and reports no error.
 - **Capped + rotated.** At 5 MB, `audit.jsonl` is rotated to `audit.jsonl.1`
   (a single previous generation, overwritten on the next rotation).
 - The log is git-ignored. Note that **this log is itself metadata that may be
@@ -508,11 +530,39 @@ prompts. Expect Layer 2 false positives on everyday developer phrasing such as:
 Layer 1 is tuned to be much quieter (it keys on high-confidence identifier
 shapes and proximity), so Layer 1 false positives should be rare.
 
+Layer 1 judges the **value**, not the topic. Field names, types, regexes and
+validation rules for SSN, DOB or member IDs pass, as do names such as `RescueID`,
+`userId` and `requestId`. A value is ignored only when it cannot be real or is
+clearly something else:
+
+| Passes | Still blocks |
+|---|---|
+| `000-12-3456`, `666-…`, `…-00-…`, `…-0000` (never issued) | any issuable SSN, **including in a test or mock** |
+| a future or impossible date; `DOB after 1900-01-01`; `DOB 1990-01-01` with no name | `DOB: <past date>` |
+| `<date> Merge Branch`, `Tested on <date>. The Save Draft button works` | a name near a date, with a birth label, "born" or patient wording |
+| `fix DOB column; ticket created <date>`, `bug born on <date>` | `born <date>` with patient wording, or with a date over 2 years old |
+| `Commit by Alex Example on <date>` | a name side by side with a date: `Alex Example <date>`, `<date>, Alex Example` |
+| `patient@example.test`, `git@host:repo` | any other address in a prompt with clinical terms |
+| `members-review-<date>`, UUIDs, `planId: 123456` | `memberId: 998877665`, `policy number XYZ8841203` |
+
+The words "test", "mock" or "synthetic" never make a value safe. For a *valid*
+SSN fixture, ask for one to be generated in code or write `<SSN>`.
+
+**Names beside dates.** With no birth label or patient wording, the guard cannot
+tell a patient from a colleague, so `Alex Example <date>` blocks either way.
+Software text such as `Merge Branch` is recognized by the word list in
+`src/non-name-words.mjs`; a capitalized pair missing from it is treated as a name.
+
+**Known gaps in the date-of-birth rule.** These pass, because nothing separates
+them from ordinary engineering text: a name and date with other words or a line
+break between them (`Alex Example on <date>`), and a recent date that is only
+loosely tied to a DOB label or "born". Dates such as `April 3, 1980` or `03.04.1980` are
+not recognized at all.
+
 When Layer 2 wrongly trips, the developer's recourse is to **reword the
 prompt**, add a **project exception**, or **request a tuning change** to the
-regex config. When Layer 1 wrongly trips — which does happen, notably on pasted
-logs — the recourse is the **break-glass attestation**, because no exception or
-mode can clear tier 1.
+regex config. When Layer 1 wrongly trips, the recourse is the **break-glass
+attestation**, because no exception or mode can clear tier 1.
 
 ### Submitting a tuning request
 
@@ -633,6 +683,7 @@ inverita-guardrail/
     install.mjs                        #   settings/managed-settings builders + writers
     stdin.mjs                          #   readStream()    — fail-open stream reader (shared)
     config.mjs                         #   resolveMode(), exceptions read/write (Layer-2-only)
+    non-name-words.mjs                 #   software words that are not a person's name
     categories.mjs                     #   LAYER1_CATEGORIES/LAYER2_CATEGORIES — exception validation
   skills/
     guard-selfheal/SKILL.md            # safe diagnose + repair skill (never breaks Claude usage)
