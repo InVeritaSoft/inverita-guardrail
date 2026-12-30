@@ -1,0 +1,65 @@
+name: Release
+
+# Bump package.json, plugin.json and marketplace.json together on main.
+# Run manually on main to retry a failed release for an untagged version.
+on:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+      - .claude-plugin/plugin.json
+      - .claude-plugin/marketplace.json
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Run tests and verify matching manifest versions
+        run: npm test
+
+      - name: Package and smoke-test the CLI and full plugin
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          base="inverita-guardrail-$version"
+          npm pack --ignore-scripts
+          git archive --format=zip --prefix=inverita-guardrail/ -o "$base.zip" "$GITHUB_SHA"
+          unzip -tq "$base.zip"
+          npm install --prefix "$RUNNER_TEMP/smoke" --offline --ignore-scripts --no-audit --no-fund "./$base.tgz"
+          test "$("$RUNNER_TEMP/smoke/node_modules/.bin/inverita-guard" --version)" = "$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Publish new version on GitHub
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$VERSION"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "$tag already exists. Skipping publication." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          base="inverita-guardrail-$VERSION"
+          gh release create "$tag" --target "$GITHUB_SHA" --title "inverita-guardrail $tag" \
+            --generate-notes "$base.tgz" "$base.zip" | tee -a "$GITHUB_STEP_SUMMARY"
