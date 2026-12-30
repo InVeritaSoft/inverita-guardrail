@@ -5,6 +5,20 @@ All notable changes to **inverita-guardrail** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.14] — 2026-12-30
+
+### Fixed
+- **`inverita-guard update` works on Windows.** It failed with `spawnSync npm
+  ENOENT`, because npm is `npm.cmd` there and Node can only start `.cmd` files
+  through the shell. To update from 0.1.13 or older on Windows, run
+  `npm i -g github:InVeritaSoft/inverita-guardrail` once.
+- **`doctor`'s end-to-end check** started the Windows `.cmd` shim the same way
+  and is fixed too.
+
+### Changed
+- `update --tag` accepts only a plain git tag or branch name. A missing value is
+  now an error; it used to install the latest `main`.
+
 ## [0.1.13] — 2026-12-29
 
 ### Fixed

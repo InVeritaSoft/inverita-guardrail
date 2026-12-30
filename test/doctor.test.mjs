@@ -230,6 +230,26 @@ test('dispatch check treats a JSON "null" body as a non-block (no-op)', () => {
   assert.match(d.detail, /did not block/);
 });
 
+test('probeDispatch runs a .cmd shim through the shell, even with spaces in its path', () => {
+  // Node refuses to spawn .cmd files directly on Windows. The shell branch keys on
+  // the extension, so a script with that name exercises it on any platform.
+  const dir = path.join(tmp(), 'Program Files & more');
+  fs.mkdirSync(dir);
+  const shim = path.join(dir, 'inverita-guard.cmd');
+  const windows = process.platform === 'win32';
+  fs.writeFileSync(
+    shim,
+    windows
+      ? '@echo {"decision":"block"}\r\n'
+      : 'cat >/dev/null; echo \'{"decision":"block"}\'\n',
+    { mode: 0o755 },
+  );
+  const { stdout, status, error } = probeDispatch(shim);
+  assert.equal(error, null);
+  assert.equal(status, 0);
+  assert.equal(JSON.parse(stdout).decision, 'block');
+});
+
 test('probeDispatch actually runs the real CLI end-to-end and blocks PHI', () => {
   // No stub: spawn the genuine executable CLI (shebang) so the real dispatch
   // path — the one that silently no-op'd before the fix — is exercised.

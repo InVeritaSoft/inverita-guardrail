@@ -252,6 +252,39 @@ test('update --tag pins a specific ref', async () => {
   assert.deepEqual(calledArgs, ['i', '-g', 'github:InVeritaSoft/inverita-guardrail#v0.1.9']);
 });
 
+test('update on Windows runs npm through the shell (npm is npm.cmd there)', async () => {
+  const calls = [];
+  const { io } = harness({
+    platform: 'win32',
+    spawnSync: (...args) => {
+      calls.push(args);
+      return { status: 0, stdout: '', stderr: '', error: null };
+    },
+  });
+  await run(['update', '--tag', 'v0.1.9'], io);
+  // One command string and no argument array: Node deprecates passing both
+  // `shell` and arguments, because it does not escape them.
+  assert.deepEqual(calls, [
+    [
+      'npm i -g github:InVeritaSoft/inverita-guardrail#v0.1.9',
+      { encoding: 'utf8', shell: true },
+    ],
+  ]);
+});
+
+test('update rejects a --tag that is missing or not a plain git ref, on every platform', async () => {
+  for (const platform of ['linux', 'win32']) {
+    for (const tag of [undefined, '', 'v1 & calc', 'v1|x', '%PATH%', '$(id)', '"v1"', '--force', 'v1\nx']) {
+      let spawned = false;
+      const { io, out } = harness({ platform, spawnSync: () => (spawned = true) });
+      const { code } = await run(['update', '--tag', ...(tag === undefined ? [] : [tag])], io);
+      assert.equal(code, 2, `accepted ${JSON.stringify(tag)}`);
+      assert.equal(spawned, false, 'npm must not run');
+      assert.match(out.stderr, /--tag needs a git tag or branch/);
+    }
+  }
+});
+
 test('update: npm exits nonzero — reports failure and does not run doctor', async () => {
   const { io, out } = harness({
     spawnSync: () => ({ status: 1, stdout: '', stderr: 'npm ERR! network timeout\n', error: null }),
