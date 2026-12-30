@@ -5,9 +5,35 @@ All notable changes to **inverita-guardrail** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.13] — 2026-12-29
 
 ### Fixed
+- **Subagent hand-backs are recognized as agent text.** Claude Code delivers a
+  subagent's final report as an `<agent-message>` user turn, which the guard
+  treated as a typed prompt: any Layer-2 hit could discard the whole report.
+  Hand-backs now follow the `<task-notification>` rules (Layer 2 warns, Layer 1
+  blocks, prose does not pick the environment; audited as
+  `origin: "agent_message"`). A Layer-1 block says the report was withheld and
+  how to get it back.
+- **`insurance_policy`** needs a whole-word label and an id-shaped value. It no
+  longer matches folder and file names (`members-review-<date>`,
+  `insurance-v2-footer`), dates, UUIDs, short hashes, `planId` / `groupId` keys,
+  or a bare "plan" / "group" without insurance wording nearby.
+- **`dob_name_proximity`** needs a sign that a date is a birth date. Two
+  capitalized words near a date are no longer enough, so changelogs, git logs,
+  UI labels and log lines pass whatever the age of the date. It blocks on a
+  birth label attached to the date; a name near the date plus a birth label,
+  "born" or patient wording; "born" plus patient wording or a date over two
+  years old; or a name side by side with a date, in either order. Software
+  words listed in `src/non-name-words.mjs` do not count as such a name. Dates
+  that cannot be a birth date (future, non-existent, before 1900), limits in a
+  validation rule (`after 1900-01-01`), and the guard's own placeholder
+  `1990-01-01` with no name near are ignored. This is the outstanding fix noted
+  in 0.1.12.
+- **`ssn_pattern`** ignores values that are never issued (area `000` / `666`,
+  group `00`, serial `0000`) and the two specimens voided by the SSA.
+- **`email_clinical`** ignores reserved TLDs (`.test`, `.example`, `.invalid`,
+  `.localhost`) and `git@host:` remotes.
 - **Background-agent results no longer block on Layer 2.** Claude Code submits
   a subagent's completion as a `<task-notification>` user turn. That text was
   already generated upstream, so blocking it only discarded the agent's work.
@@ -20,6 +46,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`icd_code` skips source-line citations**: line ranges (`L32-37`) and
   GitHub anchors (`#L42`) no longer match. ICD ranges such as `E10-E14`
   still match.
+
+### Security
+- **A subagent can no longer unlock the break-glass override.** An attestation
+  phrase quoted in an `<agent-message>` report used to unlock the session for 60
+  minutes. The phrase now counts only outside every agent envelope.
+- **A harmless match no longer hides a real one.** `insurance_policy` looked at
+  its first match only, so `policy number required. member id <id>` passed.
+
+### Changed
+- Block and warning messages state the rule, why it fired, and the line and
+  character range. They never quote the matched text.
+- A block sets `suppressOriginalPrompt`, so Claude Code no longer repeats the
+  flagged prompt on screen below the block message.
+- `dob_name_proximity` also catches data keys attached to a date
+  (`dateOfBirth`, `birth_date`).
+
+### Known trade-off
+- These used to block and now pass: a name and a date with other words or a line
+  break between them (`Alex Example on <date>`), and a recent date only loosely
+  tied to a DOB label or "born". They are pinned as tests.
+- A colleague's name side by side with a date still blocks: the guard cannot
+  tell who the person is.
+- A bare "group" or "plan" number with no insurance wording nearby also passes.
 
 ## [0.1.12] — 2026-09-22
 

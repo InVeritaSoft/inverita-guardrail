@@ -433,23 +433,20 @@ test('audit log rotates to .1 once it exceeds the size cap', () => {
 
 const ATTEST = 'I confirm this prompt contains no real PHI';
 
-// The exact prompt shape that produced the reported false positive: a log
-// timestamp landing next to a TitleCase log line ("Hub Status"), which
-// dob_name_proximity reads as a patient. Kept verbatim as a regression anchor.
-const LOG_PASTE =
-  '09/22/2026 12:42 PM\nHub Status Update\n' +
-  "The JudiRx update for refill 49 failed: Input Error: Error(s) in field 'transfer_details'.";
+// A synthetic Layer 1 hit. These tests are about the override, not the detector,
+// so the trigger is a plain labelled DOB rather than a borderline prompt.
+const DOB_PROMPT = 'Alex Example DOB 04/12/1970';
 
-test('override: the reported log paste blocks without the attestation', () => {
+test('override: a Layer 1 prompt blocks without the attestation', () => {
   const root = tmpRoot();
-  const res = runHook(LOG_PASTE, { root, sessionId: 'ovr-1' });
+  const res = runHook(DOB_PROMPT, { root, sessionId: 'ovr-1' });
   assert.equal(res.json.decision, 'block');
   assert.match(res.json.reason, /dob_name_proximity/);
 });
 
 test('override: attesting lets the same prompt through and is audited', () => {
   const root = tmpRoot();
-  const res = runHook(`${LOG_PASTE}\n${ATTEST}`, { root, sessionId: 'ovr-2' });
+  const res = runHook(`${DOB_PROMPT}\n${ATTEST}`, { root, sessionId: 'ovr-2' });
   assert.equal(res.json.decision, undefined, 'must not block');
   assert.match(res.json.hookSpecificOutput.additionalContext, /OVERRIDDEN/);
   assert.match(res.json.hookSpecificOutput.additionalContext, /dob_name_proximity/);
@@ -469,7 +466,7 @@ test('override: clears Layer 1 identifiers too (the point of break-glass)', () =
 test('override: persists for later prompts in the SAME session', () => {
   const root = tmpRoot();
   runHook(`hello\n${ATTEST}`, { root, sessionId: 'ovr-4' });
-  const res = runHook(LOG_PASTE, { root, sessionId: 'ovr-4' });
+  const res = runHook(DOB_PROMPT, { root, sessionId: 'ovr-4' });
   assert.equal(res.json.decision, undefined, 'still unlocked without retyping');
   assert.match(res.json.hookSpecificOutput.additionalContext, /OVERRIDDEN/);
 });
@@ -477,19 +474,19 @@ test('override: persists for later prompts in the SAME session', () => {
 test('override: does NOT leak into a different session', () => {
   const root = tmpRoot();
   runHook(`hello\n${ATTEST}`, { root, sessionId: 'ovr-5a' });
-  const res = runHook(LOG_PASTE, { root, sessionId: 'ovr-5b' });
+  const res = runHook(DOB_PROMPT, { root, sessionId: 'ovr-5b' });
   assert.equal(res.json.decision, 'block', 'another session must stay locked');
 });
 
 test('override: a near-miss phrase does not unlock', () => {
   const root = tmpRoot();
-  const res = runHook(`${LOG_PASTE}\nthis contains no real PHI`, { root, sessionId: 'ovr-6' });
+  const res = runHook(`${DOB_PROMPT}\nthis contains no real PHI`, { root, sessionId: 'ovr-6' });
   assert.equal(res.json.decision, 'block');
 });
 
 test('override: an org can disable it, and the block says so', () => {
   const root = tmpRoot();
-  const res = runHook(`${LOG_PASTE}\n${ATTEST}`, {
+  const res = runHook(`${DOB_PROMPT}\n${ATTEST}`, {
     root,
     sessionId: 'ovr-7',
     extraEnv: { INVERITA_GUARD_ALLOW_OVERRIDE: '0' },
@@ -505,7 +502,7 @@ test('override: a disabled override grants nothing for later prompts either', ()
     sessionId: 'ovr-8',
     extraEnv: { INVERITA_GUARD_ALLOW_OVERRIDE: '0' },
   });
-  const res = runHook(LOG_PASTE, { root, sessionId: 'ovr-8' });
+  const res = runHook(DOB_PROMPT, { root, sessionId: 'ovr-8' });
   assert.equal(res.json.decision, 'block', 'no unlock can have been recorded');
 });
 
@@ -560,7 +557,7 @@ test('notification: a subagent cannot grant the override', () => {
   const root = tmpRoot();
   runHook(notify(ATTEST), { root, sessionId: 'tn-3' });
   assert.ok(!readAudit(root).some((r) => r.action === 'override_granted'));
-  const res = runHook(LOG_PASTE, { root, sessionId: 'tn-3' });
+  const res = runHook(DOB_PROMPT, { root, sessionId: 'tn-3' });
   assert.equal(res.json.decision, 'block', 'the session must stay locked');
 });
 

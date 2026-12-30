@@ -92,7 +92,17 @@ test('runDoctor is ok when all checks pass', () => {
     probe: blockingProbe,
   });
   assert.equal(res.ok, true);
-  assert.equal(res.checks.length, 5);
+  assert.deepEqual(
+    res.checks.map((c) => c.name),
+    [
+      'node>=18',
+      'inverita-guard on PATH',
+      'managed hook wired',
+      'environment (informational)',
+      'detector smoke test',
+      'CLI dispatches (end-to-end)',
+    ],
+  );
 });
 
 test('runDoctor flags a misbehaving detector via the smoke-test check', () => {
