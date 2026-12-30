@@ -16,7 +16,11 @@ const PROBE_PAYLOAD = JSON.stringify({
 // exact path that silently no-op'd on symlinked (global npm) installs, so a real
 // invocation is the only way to catch a dispatch regression.
 export function probeDispatch(bin) {
-  const r = spawnSync(bin, [], { input: PROBE_PAYLOAD, encoding: 'utf8', timeout: 5000 });
+  const opts = { input: PROBE_PAYLOAD, encoding: 'utf8', timeout: 5000 };
+  // On Windows npm's shim is a .cmd file, which Node can only start through the shell.
+  const r = /\.cmd$/i.test(bin)
+    ? spawnSync(`"${bin}"`, { ...opts, shell: true })
+    : spawnSync(bin, [], opts);
   return { stdout: r.stdout || '', status: r.status ?? null, error: r.error || null };
 }
 

@@ -67,7 +67,7 @@ function defaultIo() {
     platform: process.platform,
     nodeVersion: process.version,
     startServer,
-    spawnSync: (cmd, args, opts) => spawnSync(cmd, args, opts),
+    spawnSync,
   };
 }
 
@@ -193,10 +193,19 @@ export async function run(argv, io = defaultIo()) {
     const rest = argv.slice(1);
     const tagIdx = rest.indexOf('--tag');
     const tag = tagIdx >= 0 ? rest[tagIdx + 1] : undefined;
+    // The tag ends up in a shell command on Windows, so allow only plain refs.
+    if (tagIdx >= 0 && !/^\w[\w./-]*$/.test(tag ?? '')) {
+      io.writeErr('--tag needs a git tag or branch, e.g. --tag v0.1.9\n');
+      return { code: 2 };
+    }
     const spec = tag ? `${UPDATE_PACKAGE_SPEC}#${tag}` : UPDATE_PACKAGE_SPEC;
 
     io.write(`Updating inverita-guard (npm i -g ${spec})...\n`);
-    const result = io.spawnSync('npm', ['i', '-g', spec], { encoding: 'utf8' });
+    // On Windows npm is `npm.cmd`, which Node can only start through the shell.
+    const result =
+      io.platform === 'win32'
+        ? io.spawnSync(`npm i -g ${spec}`, { encoding: 'utf8', shell: true })
+        : io.spawnSync('npm', ['i', '-g', spec], { encoding: 'utf8' });
 
     if (result.error) {
       io.writeErr(`update failed: could not run npm (${result.error.message})\n`);
